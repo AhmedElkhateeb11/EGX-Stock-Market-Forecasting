@@ -1,0 +1,36 @@
+# Every research knob lives here. Change a value here, not in code, so each run is reproducible.
+
+data:
+  cache_dir: data/egx_cache          # unzipped cache from notebooks/00_fetch_egx_data_colab.ipynb
+  index_symbol: EGX30
+  fx_symbol: USDEGP
+  start: "2008-01-01"
+
+universe:
+  min_history_days: 756              # 3 years
+  liq_lookback_days: 504             # liquidity measured over the last 2 years of each stock
+  min_median_value_egp: 2000000      # median daily value traded
+  max_zero_volume_share: 0.10
+  max_abs_daily_ret: 0.35            # above the ±20% daily limit → probable unadjusted corporate action
+
+labeling:
+  vol_span: 50                       # EWMA span for daily volatility
+  cusum_k: 2.0                       # CUSUM threshold = k × daily vol (per stock, time-varying)
+  horizon_days: 10                   # vertical barrier, in TRADING days
+  pt_sl: [1.0, 1.0]                  # barrier multipliers
+  scale_barriers_by_sqrt_h: true     # barrier = mult × σ_daily × √horizon
+  min_ret: 0.0                       # events with |barrier move| below this are dropped
+
+weights:
+  time_decay_c: 0.5                  # oldest observation weight relative to newest (1 = no decay)
+
+validation:
+  n_splits: 5
+  embargo_days: 10                   # trading days embargoed after each test block
+  holdout_start: "2024-01-01"        # locked final holdout; touch once, at the end
+
+costs:
+  per_side_bps_base: 15
+  per_side_bps_stress: 30
+
+seed: 42

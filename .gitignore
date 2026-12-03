@@ -1,0 +1,16 @@
+# data never goes to git (TradingView terms + size); fetch it with notebooks/00_fetch_egx_data_colab.ipynb
+data/
+cache/
+egx_cache/
+egx_project/
+*.parquet
+*.zip
+results/
+
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ipynb_checkpoints/
+.venv/
+.DS_Store

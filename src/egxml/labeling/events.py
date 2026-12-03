@@ -1,0 +1,59 @@
+"""Event sampling: when is something worth labelling? (AFML ch. 2.5)
+
+Ported from afml-multi-stock-pipeline/src/data_structures.py with two fixes:
+- the CUSUM update follows AFML Snippet 2.4 (the old version subtracted h inside
+  the update *and* compared with h, i.e. an effective threshold of about 2h);
+- the threshold can be a time-varying series (k x daily volatility), so one
+  setting works for calm and volatile stocks alike.
+"""
+from __future__ import annotations
+
+import numpy as np
+import pandas as pd
+
+
+def get_daily_vol(close: pd.Series, span: int = 50) -> pd.Series:
+    """EWMA standard deviation of daily log returns. Uses data up to and including each day."""
+    log_ret = np.log(close).diff()
+    return log_ret.ewm(span=span, min_periods=span).std()
+
+
+def cusum_filter(close: pd.Series, threshold: float | pd.Series) -> pd.DatetimeIndex:
+    """Symmetric CUSUM filter on log returns (AFML Snippet 2.4).
+
+    S+_t = max(0, S+_{t-1} + r_t),  S-_t = min(0, S-_{t-1} + r_t)
+    An event fires at t when S+_t > h_t or S-_t < -h_t; both sums then reset.
+
+    threshold: a constant h, or a Series h_t aligned to close (NaN = no event possible).
+    """
+    r = np.log(close).diff()
+    if isinstance(threshold, pd.Series):
+        h = threshold.reindex(r.index).to_numpy(dtype=float)
+    else:
+        h = np.full(len(r), float(threshold))
+    rv = r.to_numpy(dtype=float)
+
+    events = []
+    s_pos = s_neg = 0.0
+    for i in range(1, len(rv)):
+        if np.isnan(rv[i]) or np.isnan(h[i]):
+            continue
+        s_pos = max(0.0, s_pos + rv[i])
+        s_neg = min(0.0, s_neg + rv[i])
+        if s_pos > h[i]:
+            events.append(r.index[i])
+            s_pos = s_neg = 0.0
+        elif s_neg < -h[i]:
+            events.append(r.index[i])
+            s_pos = s_neg = 0.0
+    return pd.DatetimeIndex(events)
+
+
+def panel_cusum_events(prices: dict[str, pd.DataFrame], k: float = 2.0,
+                       vol_span: int = 50) -> dict[str, pd.DatetimeIndex]:
+    """CUSUM events per ticker with threshold h_t = k x daily vol of that ticker."""
+    out = {}
+    for ticker, df in prices.items():
+        close = df["close"]
+        out[ticker] = cusum_filter(close, k * get_daily_vol(close, vol_span))
+    return out
