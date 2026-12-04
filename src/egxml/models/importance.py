@@ -43,7 +43,8 @@ def mdi(X: pd.DataFrame, y, w=None, n_estimators: int = 400, min_samples_leaf: i
     rf = RandomForestClassifier(n_estimators=n_estimators, max_features=1, min_samples_leaf=min_samples_leaf,
                                 n_jobs=-1, random_state=seed).fit(Xi, np.asarray(y), sample_weight=w)
     imp = np.array([t.feature_importances_ for t in rf.estimators_])
-    imp = imp / imp.sum(axis=1, keepdims=True)
+    tot = imp.sum(axis=1)
+    imp = imp[tot > 0] / tot[tot > 0, None]          # trees that made no split carry no information
     out = pd.DataFrame({"mean": imp.mean(axis=0), "std_err": imp.std(axis=0, ddof=1) / np.sqrt(len(imp))},
                        index=X.columns)
     out["t"] = out["mean"] / out["std_err"]
