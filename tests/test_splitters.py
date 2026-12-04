@@ -58,3 +58,25 @@ def test_holdout_split_has_no_straddlers():
     assert ev["t1"].iloc[dev].max() < pd.Timestamp("2022-01-01")
     assert ev["t0"].iloc[hold].min() >= pd.Timestamp("2022-01-01")
     assert not set(dev) & set(hold)
+
+
+def test_cpcv_split_counts_paths_and_no_leakage():
+    from math import comb
+    from egxml.validation.splitters import PanelCombinatorialPurgedCV
+    ev, cal = _random_events()
+    cv = PanelCombinatorialPurgedCV(n_groups=6, n_test_groups=2, embargo_days=10, calendar=cal)
+    splits = list(cv.split(ev))
+    assert len(splits) == comb(6, 2)
+    times_tested = np.zeros(len(ev), int)
+    g = cv.groups(ev)
+    for train, test in splits:
+        times_tested[test] += 1
+        assert not set(train) & set(test)
+        for k in np.unique(g[test]):                       # no leakage against each test block
+            blk = np.flatnonzero(g == k)
+            assert leakage_report(ev, train, blk, embargo_days=10, calendar=cal)["n_overlapping"] == 0
+    assert (times_tested == comb(5, 1)).all()
+    paths = cv.paths(ev)
+    assert len(paths) == comb(5, 1)
+    for p in paths:                                          # each path covers every group exactly once
+        assert sorted(k for _, k in p) == list(range(6))

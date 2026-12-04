@@ -128,3 +128,57 @@ def leakage_report(events: pd.DataFrame, train: np.ndarray, test: np.ndarray,
 def _check_sorted(events: pd.DataFrame) -> None:
     if not pd.DatetimeIndex(events["t0"]).is_monotonic_increasing:
         raise ValueError("events must be sorted by t0 (panel_triple_barrier does this)")
+
+
+@dataclass
+class PanelCombinatorialPurgedCV:
+    """Combinatorial purged CV for panels (AFML ch. 12), with the same date-based purging.
+
+    Events are cut into n_groups contiguous time blocks (same-day events stay together).
+    Every combination of n_test_groups blocks is a test set: C(N, k) splits. Training
+    events must not overlap ANY test block's window [first t0, last t1] or its embargo.
+    Each block is tested in C(N-1, k-1) splits, which rebuild that many complete
+    out-of-sample paths (`paths`).
+    """
+    n_groups: int = 6
+    n_test_groups: int = 2
+    embargo_days: int = 10
+    calendar: pd.DatetimeIndex | None = None
+
+    def groups(self, events: pd.DataFrame) -> np.ndarray:
+        _check_sorted(events)
+        dates = pd.DatetimeIndex(events["t0"])
+        uniq = dates.unique()
+        counts = dates.value_counts().reindex(uniq).to_numpy()
+        cum = np.cumsum(counts) / counts.sum()
+        g = np.minimum((cum * self.n_groups - 1e-9).astype(int), self.n_groups - 1)
+        return pd.Series(g, index=uniq).reindex(dates).to_numpy()
+
+    def split(self, events: pd.DataFrame) -> Iterator[tuple[np.ndarray, np.ndarray]]:
+        from itertools import combinations
+        cal = _calendar(events, self.calendar)
+        g = self.groups(events)
+        t1 = pd.DatetimeIndex(events["t1"])
+        dates = pd.DatetimeIndex(events["t0"])
+        for combo in combinations(range(self.n_groups), self.n_test_groups):
+            test = np.flatnonzero(np.isin(g, combo))
+            ok = np.ones(len(events), bool)
+            ok[test] = False
+            for k in combo:
+                blk = np.flatnonzero(g == k)
+                start, end = dates[blk].min(), t1[blk].max()
+                ok &= purged_train_mask(events, start, end, _shift_trading_days(cal, end, self.embargo_days))
+            yield np.flatnonzero(ok), test
+
+    def paths(self, events: pd.DataFrame) -> list[list[tuple[int, int]]]:
+        """For each path, the (split index, group) pairs that make up a full out-of-sample history."""
+        from itertools import combinations
+        combos = list(combinations(range(self.n_groups), self.n_test_groups))
+        n_paths = len([c for c in combos if 0 in c])
+        used = {k: 0 for k in range(self.n_groups)}
+        paths = [[] for _ in range(n_paths)]
+        for s, combo in enumerate(combos):
+            for k in combo:
+                paths[used[k]].append((s, k))
+                used[k] += 1
+        return paths
