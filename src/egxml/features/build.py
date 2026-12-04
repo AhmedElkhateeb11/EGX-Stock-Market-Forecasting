@@ -7,6 +7,10 @@ Families (FeatureMatrix.families) so that importance and ablations can work on g
           backward sup-ADF statistic
   alpha   the 101 Formulaic Alphas (alphas/), one column each
 
+Overflow guard: values with |x| > MAX_ABS are set to missing. Only alpha 84 hits this on
+EGX: its exponent is a 5-day price change in EGP, so ranks below 1 raised to powers of
+several hundred overflow (36 of 44,965 development events).
+
 Fractional differencing: d is chosen per stock on its first `fracdiff_burn_in` bars
 only, and the feature is left missing for events inside that window, so the choice
 of d never uses data from after an event.
@@ -22,6 +26,16 @@ from ..alphas.engine import event_alpha_features
 from .fracdiff import find_min_d, frac_diff_ffd
 from .structural_breaks import bsadf
 from .technical import event_features
+
+
+MAX_ABS = 1e10
+
+
+def mask_extremes(X: pd.DataFrame, max_abs: float = MAX_ABS) -> tuple[pd.DataFrame, pd.Series]:
+    """Infinite or overflowing values -> NaN; returns the cleaned matrix and the count per column."""
+    X = X.replace([np.inf, -np.inf], np.nan)
+    big = X.abs() > max_abs
+    return X.mask(big), big.sum()[lambda s: s > 0]
 
 
 @dataclass
@@ -92,5 +106,5 @@ def build_event_features(prices: dict[str, pd.DataFrame], events: pd.DataFrame,
         al = event_alpha_features(alpha_panels, events)
         parts.append(al)
         fam["alpha"] = list(al.columns)
-    X = pd.concat(parts, axis=1).replace([np.inf, -np.inf], np.nan)
+    X, _ = mask_extremes(pd.concat(parts, axis=1))
     return FeatureMatrix(X=X, families=fam, fracdiff_d=fd_info)

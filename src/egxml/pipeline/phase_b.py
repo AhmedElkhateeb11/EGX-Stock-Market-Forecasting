@@ -32,6 +32,7 @@ from ..models.evaluate import reliability_table
 from ..models.importance import feature_clusters, importance_table, mda, mdi, sfi
 from ..models.meta import MetaResult, run_ml_meta, run_rule_meta
 from ..validation.splitters import PanelPurgedKFold
+from ..features.build import mask_extremes
 from .dev_data import DevData, build_events, build_features, feature_matrix, run_fingerprint
 
 ERAS = [("2010 - Nov 2016 (before the float)", None, "2016-11-02"),
@@ -104,6 +105,9 @@ def run_phase_b(dev: DevData, repo: Path | None = None, quick: bool = False, log
             funnel.astype(str).to_csv(cache / "alpha_funnel.csv")
             (cache / "meta.json").write_text(json.dumps({"families": families, "lists": lists}, indent=1))
         log(f"events {len(events):,}, features {X.shape}")
+    X, masked = mask_extremes(X)
+    if len(masked):
+        log(f"overflowing values set to missing: {masked.to_dict()}")
     trade = dev.trade_prices
 
     def weight_fn(e: pd.DataFrame) -> np.ndarray:
@@ -113,13 +117,26 @@ def run_phase_b(dev: DevData, repo: Path | None = None, quick: bool = False, log
     sets = {"main": base_cols + lists["alpha_all"], "alpha33": base_cols + lists["alpha33"], "no_alpha": base_cols}
 
     # 2-3 ----------------------------------------------------------------- meta-labeling
+    import pickle
+
+    def cached(key, fn):
+        p = None if cache is None else cache / f"{key}_{model}_{n_trials}.pkl"
+        if p is not None and p.exists():
+            log(f"{key}: from cache")
+            return pickle.loads(p.read_bytes())
+        out = fn()
+        if p is not None:
+            p.write_bytes(pickle.dumps(out))
+        return out
+
     meta: dict[str, MetaResult] = {}
     for name, cols in sets.items():
         log(f"rule meta [{name}] ({len(cols)} features)")
-        meta[f"rule_{name}"] = run_rule_meta(events, X[cols], weight_fn, model=model, name=f"rule_{name}", **kw)
+        meta[f"rule_{name}"] = cached(f"rule_{name}", lambda cols=cols, name=name: run_rule_meta(
+            events, X[cols], weight_fn, model=model, name=f"rule_{name}", **kw))
     log("ML primary + nested meta [main]")
-    meta["ml_main"] = run_ml_meta(events, X[sets["main"]], weight_fn, primary=model, meta=model,
-                                  name="ml_main", **kw)
+    meta["ml_main"] = cached("ml_main", lambda: run_ml_meta(events, X[sets["main"]], weight_fn, primary=model,
+                                                            meta=model, name="ml_main", **kw))
     all_trials = pd.concat([m.trials.assign(run=k) for k, m in meta.items()], ignore_index=True)
     n_trials_total = len(all_trials) + 6          # + the strategy variants compared below
 

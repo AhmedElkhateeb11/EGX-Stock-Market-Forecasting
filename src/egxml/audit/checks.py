@@ -205,12 +205,13 @@ def _w3(c):
 
 
 # ------------------------------------------------------------------------------------ F features
-@check("F1", "features", "no infinite feature values")
+@check("F1", "features", "no infinite or overflowing feature values (|x| > 1e10)")
 def _f1(c):
     if c.X is None:
         return "SKIP", ""
-    n = int(np.isinf(c.X.to_numpy(float)).sum())
-    return _ok(n == 0, f"{n} infinite values")
+    a = c.X.to_numpy(float)
+    n = int((np.isinf(a) | (np.abs(np.nan_to_num(a)) > 1e10)).sum())
+    return _ok(n == 0, f"{n} bad values")
 
 
 @check("F2", "features", "no feature missing on more than half of the events")

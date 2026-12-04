@@ -77,3 +77,10 @@ def test_feature_matrix_is_causal(panel):
     same = np.isclose(a.to_numpy(float), b.to_numpy(float), equal_nan=True, rtol=1e-9, atol=1e-12)
     bad = a.columns[~same.all(axis=0)].tolist()
     assert not bad, f"features change when the future is removed: {bad}"
+
+
+def test_mask_extremes():
+    from egxml.features.build import mask_extremes
+    X = pd.DataFrame({"a": [1.0, np.inf, 2e12, -3e11], "b": [0.0, 1.0, 2.0, 3.0]})
+    Y, n = mask_extremes(X)
+    assert Y["a"].isna().tolist() == [False, True, True, True] and n.to_dict() == {"a": 2}
