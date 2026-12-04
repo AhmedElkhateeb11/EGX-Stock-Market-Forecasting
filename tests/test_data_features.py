@@ -54,3 +54,22 @@ def test_screen_flags_jumps_and_illiquidity():
     assert keep == ["S00"]
     assert "illiquid" in rep.set_index("ticker").loc["S01", "dropped_because"]
     assert "suspicious jump" in rep.set_index("ticker").loc["S02", "dropped_because"]
+
+
+def test_align_to_calendar_fills_no_trade_days_causally():
+    from egxml.data.calendar import align_to_calendar
+    cal = pd.bdate_range("2021-01-04", periods=20)
+    keep = [d for k, d in enumerate(cal) if k not in (3, 4) and not 8 <= k <= 15]   # gaps of 2 and 8 days
+    df = pd.DataFrame({"open": 1.0, "high": 2.0, "low": 0.5, "close": np.arange(20.0) + 10, "volume": 7.0},
+                      index=cal)[lambda x: x.index.isin(keep)]
+    out, summary = align_to_calendar({"X": df}, cal, max_fill=5)
+    a = out["X"]
+    assert len(a) == 20
+    assert (a.loc[cal[3:5], ["open", "high", "low", "close"]] == 12.0).all().all()   # previous close
+    assert (a.loc[cal[3:5], "volume"] == 0).all() and a.loc[cal[3:5], "filled"].all()
+    assert (a.loc[cal[8:13], "close"] == 17.0).all()        # first 5 days of the long gap filled...
+    assert a.loc[cal[13:16], "close"].isna().all()          # ...the rest stays missing
+    assert summary.loc[0, "filled"] == 7 and summary.loc[0, "still_missing"] == 3
+    # causal: what is filled before day k never depends on bars after k
+    out2, _ = align_to_calendar({"X": df.loc[:cal[17]]}, cal, max_fill=5)
+    pd.testing.assert_frame_equal(out2["X"], a.loc[:cal[17]])
