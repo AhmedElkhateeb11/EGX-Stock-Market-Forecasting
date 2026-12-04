@@ -144,3 +144,14 @@ def test_groups_fall_back_from_small_industries():
     assert g["industry"]["D"] == "sector:Fin"        # 1 insurer -> its sector
     assert g["sector"]["E"] == "Other" and g["sector"]["G"] == "Other"   # sectors with < 3 stocks
     assert g["industry"]["E"] == "sector:Other"
+
+
+def test_build_groups_do_not_depend_on_which_tickers_have_data():
+    from egxml.alphas.inputs import build_groups
+    snap = pd.DataFrame({"name": list("ABCDEFG"), "sector": ["S1"] * 4 + ["S2"] * 3,
+                         "industry": ["i1", "i1", "i1", "i2", "j1", "j1", "j2"]})
+    full = build_groups(list("ABCDEFG"), snap)
+    part = build_groups(list("ABDE"), snap)                 # C, F, G not listed yet
+    for k in ("sector", "industry"):
+        pd.testing.assert_series_equal(part[k], full[k].loc[list("ABDE")])
+    assert full["industry"]["A"] == "i1" and full["industry"]["D"] == "sector:S1"

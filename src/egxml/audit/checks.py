@@ -142,16 +142,17 @@ def _l1(c):
     return _ok(bad == 0, f"{bad} events with t1 <= t0")
 
 
-@check("L2", "labels", "no label lasts longer than the vertical barrier")
+@check("L2", "labels", "no label lasts longer than the vertical barrier (stock's own trading days)")
 def _l2(c):
-    cal = c.calendar
-    a = cal.get_indexer(pd.DatetimeIndex(c.events["t0"]))
-    b = cal.get_indexer(pd.DatetimeIndex(c.events["t1"]))
-    span = b - a
-    bad = int(((a < 0) | (b < 0)).sum())
-    # the horizon counts the stock's own trading days, which can be fewer than calendar days on gaps
-    too_long = int((span > c.horizon + c.max_fill * 2).sum())
-    return _ok(bad == 0 and too_long == 0, f"{bad} off-calendar dates, {too_long} labels longer than the horizon")
+    bad = too_long = 0
+    for t, g in c.events.groupby("ticker", sort=False):
+        own = c.prices[t]["close"].dropna().index          # the stock's own trading days (as labelled)
+        a = own.get_indexer(pd.DatetimeIndex(g["t0"]))
+        b = own.get_indexer(pd.DatetimeIndex(g["t1"]))
+        bad += int(((a < 0) | (b < 0)).sum())
+        too_long += int(((b - a) > c.horizon).sum())
+    return _ok(bad == 0 and too_long == 0, f"{bad} dates not on the stock's calendar, {too_long} labels longer than "
+                                           f"{c.horizon} trading days")
 
 
 @check("L3", "labels", "label = sign of the barrier return")

@@ -61,19 +61,27 @@ class AlphaInputs:
 def build_groups(tickers: list[str], snapshot: pd.DataFrame | None, min_group_size: int = 3) -> dict[str, pd.Series]:
     """Sector / industry labels per ticker with small groups merged upward.
 
-    industry with fewer than min_group_size stocks in the universe -> its sector;
+    industry with fewer than min_group_size stocks -> its sector;
     sector with fewer than min_group_size stocks -> 'Other'.
+
+    Group sizes are counted over the WHOLE snapshot list, not over the tickers passed
+    in. Counting over the panel's tickers made the merges depend on which stocks have
+    data, so cutting the data at an earlier date (fewer listed stocks) changed the
+    groups and with them every industry-neutralised alpha at earlier dates: a
+    look-ahead found by the Phase B audit (check F4).
     """
     if snapshot is None:
         one = pd.Series("All", index=tickers)
         return {"sector": one, "industry": one, "subindustry": one}
-    s = snapshot.drop_duplicates("name").set_index("name").reindex(tickers)
+    s = snapshot.drop_duplicates("name").set_index("name")
     sector = s["sector"].fillna("Other")
     small_sector = sector.map(sector.value_counts()) < min_group_size
     sector = sector.where(~small_sector, "Other")
     industry = s["industry"].fillna(sector)
     small_ind = industry.map(industry.value_counts()) < min_group_size
     industry = industry.where(~small_ind, "sector:" + sector)
+    sector = sector.reindex(tickers).fillna("Other")
+    industry = industry.reindex(tickers).fillna("Other")
     return {"sector": sector, "industry": industry, "subindustry": industry}
 
 
