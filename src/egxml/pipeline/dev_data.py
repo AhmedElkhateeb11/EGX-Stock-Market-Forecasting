@@ -103,18 +103,51 @@ def build_events(dev: DevData) -> pd.DataFrame:
     return ev[ok].sort_values(["t0", "ticker"]).reset_index(drop=True)
 
 
-def build_features(dev: DevData, events: pd.DataFrame) -> tuple[FeatureMatrix, pd.DataFrame, dict]:
-    """Feature matrix + alpha funnel log + alpha lists {'alpha93': [...], 'alpha33': [...]}."""
+def feature_matrix(dev: DevData, events: pd.DataFrame, cut: pd.Timestamp | None = None
+                   ) -> tuple[FeatureMatrix, dict[str, pd.DataFrame]]:
+    """Feature matrix for the events; with cut, every input is first cut at that date (causality audit)."""
     pb = dev.cfg["phase_b"]
-    closes = pd.DataFrame({t: df["close"] for t, df in dev.prices.items()})
-    market = market_features(dev.index_close, closes, dev.fx_close, bsadf_step=5)
-    inp = build_inputs(dev.prices, dev.snapshot, start=dev.cfg["data"]["start"])   # all listed stocks
+    prices = dev.prices if cut is None else {t: d.loc[:cut] for t, d in dev.prices.items()}
+    prices = {t: d for t, d in prices.items() if len(d)}
+    index_close = dev.index_close if cut is None else dev.index_close.loc[:cut]
+    fx_close = dev.fx_close if cut is None else dev.fx_close.loc[:cut]
+    ev = events if cut is None else events[pd.DatetimeIndex(events["t0"]) <= cut]
+    closes = pd.DataFrame({t: df["close"] for t, df in prices.items()})
+    market = market_features(index_close, closes, fx_close, bsadf_step=5)
+    inp = build_inputs(prices, dev.snapshot, start=dev.cfg["data"]["start"])   # all listed stocks
     alphas, _ = compute_alphas(inp, ALPHAS)
-    fm = build_event_features(dev.trade_prices, events, market=market, alpha_panels=alphas,
+    trade = {t: d.dropna(subset=["close"]) for t, d in prices.items()}
+    fm = build_event_features(trade, ev, market=market, alpha_panels=alphas,
                               fracdiff_burn_in=pb["fracdiff_burn_in"], bsadf_step=pb["bsadf_step"])
+    return fm, alphas
+
+
+def build_features(dev: DevData, events: pd.DataFrame) -> tuple[FeatureMatrix, pd.DataFrame, dict]:
+    """Feature matrix + alpha funnel log + alpha lists {'alpha_all': [...], 'alpha33': [...]}."""
+    fm, alphas = feature_matrix(dev, events)
     keep33, log = select_alphas(fm.X[fm.families["alpha"]], alphas)
     usable = [a for a in fm.families["alpha"] if log.at[a, "stage_removed"] in ("selected", "4 ADF budget")]
     return fm, log, {"alpha_all": usable, "alpha33": keep33}
+
+
+def synthetic_development_data(cfg: dict, n_tickers: int = 30, n_days: int = 1500, seed: int = 0) -> DevData:
+    """A DevData built from a synthetic random-walk panel, for tests and dry runs of the pipeline."""
+    import numpy as np
+
+    from ..synthetic import random_walk_panel
+    p = random_walk_panel(n_tickers=n_tickers, n_days=n_days, seed=seed)
+    cal = p["S00"].index
+    rng = np.random.default_rng(seed + 1)
+    index_close = pd.Series(100 * np.exp(np.cumsum(rng.normal(0, 0.01, len(cal)))), index=cal, name="close")
+    fx_close = pd.Series(np.exp(np.cumsum(rng.normal(0, 0.003, len(cal)))), index=cal, name="close")
+    holdout = cal[-1] + pd.Timedelta(days=30)
+    cfg = {**cfg, "validation": {**cfg["validation"], "holdout_start": str(holdout.date())},
+           "phase_b": {**cfg["phase_b"], "dev_start": str(cal[300].date())}}
+    elig = pd.DataFrame(True, index=cal, columns=list(p))
+    elig.iloc[:250] = False
+    return DevData(cfg=cfg, prices=p, eligible=elig, universe=sorted(p), index_close=index_close,
+                   fx_close=fx_close, snapshot=None, holdout_start=holdout, last_date=cal[-1],
+                   fill_summary=pd.DataFrame(), manifest_hash="synthetic")
 
 
 def run_fingerprint(cfg: dict, dev: DevData) -> dict:

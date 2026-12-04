@@ -48,3 +48,6 @@ phase_b:                             # meta-labeling, bet sizing, feature import
   meta_threshold: 0.5                # meta-filter: take a candidate if P(profit) > threshold
   bet_step: 0.1                      # bet sizes rounded to multiples of this
   limit_move: 0.195                  # |return| on the signal day at or above this = limit day: no entry
+  max_positions: 20                  # each position gets at most 1/20 of capital; gross exposure <= 100%
+  model: lgbm                        # meta-model (and ML primary)
+  causality_check_date: "2016-06-30" # audit F4 recomputes all features with data cut at this date
