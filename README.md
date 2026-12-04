@@ -58,11 +58,6 @@ panel with a planted trend. Current values: 0.490 and 0.751.
 - Costs are charged on every position change (base 15 bps per side, stress 30 bps).
 - Every train/test decision is made on **dates**, across all tickers, never on row positions.
 
-## AI-use disclosure
-
-Code in this repository was written with the help of an AI assistant (Claude, Anthropic). The team reviews,
-tests and is able to explain all of it.
-
 ## License
 
 MIT, see [LICENSE](LICENSE).
