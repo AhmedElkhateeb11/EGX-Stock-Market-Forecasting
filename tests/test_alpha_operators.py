@@ -155,3 +155,13 @@ def test_build_groups_do_not_depend_on_which_tickers_have_data():
     for k in ("sector", "industry"):
         pd.testing.assert_series_equal(part[k], full[k].loc[list("ABDE")])
     assert full["industry"]["A"] == "i1" and full["industry"]["D"] == "sector:S1"
+
+
+def test_ties_survive_floating_point_noise():
+    idx = pd.bdate_range("2020-01-01", periods=6)
+    a = pd.DataFrame({"A": [0.1 + 0.2, 0.3, 0.3, 0.3, 0.3, 0.3], "B": [1.0] * 6}, index=idx)   # 0.1 + 0.2 != 0.3
+    assert op.ts_rank(a, 6)["A"].iloc[-1] == (0 + (6 + 1) / 2) / 6
+    assert op.ts_argmax(a, 6)["A"].iloc[-1] == 6
+    assert op.rank(pd.DataFrame({"A": [0.1 + 0.2], "B": [0.3]}))["A"].iloc[0] == 0.75
+    assert op.compare("<", a[["A"]], 0.3)["A"].iloc[0] is False or op.compare("<", a[["A"]], 0.3)["A"].iloc[0] == 0
+    assert np.isnan(op.snap(np.array([np.nan]))[0]) and op.snap(np.array([0.0]))[0] == 0.0

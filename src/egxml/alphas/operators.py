@@ -21,7 +21,13 @@ Interpretation choices where the paper is not explicit:
 - rank is the cross-sectional percentile rank with ties averaged, in (0, 1];
 - min/max with an integer second argument are ts_min/ts_max (the paper's
   definition); with two panels they are element-wise;
-- correlation over a window where either input is constant is set to 0, not NaN.
+- correlation over a window where either input is constant is set to 0, not NaN;
+- every operator that depends on ties or order (rank, ts_rank, ts_argmax, ts_argmin and
+  comparisons) first rounds its input to 10 significant digits (snap). Without this,
+  values that are equal in exact arithmetic differ in the 16th digit depending on the
+  memory layout of the array (e.g. how many stocks are in the panel), and ties are
+  broken differently: the Phase B audit (check F4) caught alphas 69, 76, 88, 92 and 98
+  changing when the panel was cut at an earlier date, with identical inputs.
 """
 from __future__ import annotations
 
@@ -34,6 +40,21 @@ Panel = pd.DataFrame
 
 def _d(d) -> int:
     return max(1, int(np.floor(d)))
+
+
+def snap(a, digits: int = 10, zero: float = 1e-12):
+    """Round to `digits` significant digits and set |x| < zero to 0 (NaN kept), so ties survive
+    floating-point noise (e.g. a difference that is 0 in exact arithmetic but 1e-17 in floats)."""
+    if isinstance(a, pd.DataFrame):
+        return pd.DataFrame(snap(a.to_numpy(dtype=float), digits), index=a.index, columns=a.columns)
+    v = np.asarray(a, dtype=float)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        mag = np.floor(np.log10(np.abs(v)))
+        mag = np.where(np.isfinite(mag), mag, 0.0)
+        step = np.power(10.0, mag - (digits - 1))
+        out = np.round(v / step) * step
+    out = np.where(np.isfinite(v) & (v != 0), out, v)
+    return np.where(np.abs(np.nan_to_num(v, nan=1.0)) < zero, 0.0, out)
 
 
 def _clean(x: Panel) -> Panel:
@@ -84,8 +105,8 @@ def as_float(cond: Panel) -> Panel:
 
 def compare(op: str, x, y) -> Panel:
     """x <op> y with NaN where either side is NaN (pandas would return False)."""
-    xv = x.to_numpy(dtype=float) if isinstance(x, pd.DataFrame) else x
-    yv = y.to_numpy(dtype=float) if isinstance(y, pd.DataFrame) else y
+    xv = snap(x.to_numpy(dtype=float)) if isinstance(x, pd.DataFrame) else snap(x)
+    yv = snap(y.to_numpy(dtype=float)) if isinstance(y, pd.DataFrame) else snap(y)
     ref = x if isinstance(x, pd.DataFrame) else y
     with np.errstate(invalid="ignore"):
         r = {"<": np.less, "<=": np.less_equal, ">": np.greater, ">=": np.greater_equal,
@@ -98,7 +119,7 @@ def compare(op: str, x, y) -> Panel:
 
 # --------------------------------------------------------------------------- cross-sectional
 def rank(x: Panel) -> Panel:
-    return x.rank(axis=1, pct=True, method="average")
+    return snap(x).rank(axis=1, pct=True, method="average")
 
 
 def scale(x: Panel, a: float = 1.0) -> Panel:
@@ -108,12 +129,22 @@ def scale(x: Panel, a: float = 1.0) -> Panel:
 
 
 def indneutralize(x: Panel, groups: pd.Series) -> Panel:
-    """Subtract, on each date, the mean of the ticker's group (groups: ticker -> group label)."""
+    """Subtract, on each date, the mean of the ticker's group (groups: ticker -> group label).
+
+    The group mean is summed in extended precision and then rounded, so it does not
+    depend on how many (empty) columns the panel holds: a float64 sum's rounding
+    depends on the order and grouping of the terms, and the audit (check F4) showed
+    that this tiny difference, amplified by a rolling correlation, changed alpha 67.
+    """
     g = groups.reindex(x.columns)
     out = x.copy()
     for label in g.dropna().unique():
         cols = g.index[g == label]
-        out[cols] = x[cols].sub(x[cols].mean(axis=1), axis=0)
+        v = x[cols].to_numpy(dtype=np.longdouble)
+        n = (~np.isnan(v)).sum(axis=1)
+        with np.errstate(invalid="ignore", divide="ignore"):
+            m = (np.nansum(v, axis=1) / n).astype(float)
+        out[cols] = x[cols].sub(m, axis=0)
     out[g.index[g.isna()]] = np.nan
     return out
 
@@ -149,12 +180,12 @@ def ts_max(x: Panel, d) -> Panel:
 
 def ts_argmax(x: Panel, d) -> Panel:
     d = _d(d)
-    return _windowed(x, d, lambda w: d - np.argmax(w[..., ::-1], axis=-1))
+    return _windowed(snap(x), d, lambda w: d - np.argmax(w[..., ::-1], axis=-1))
 
 
 def ts_argmin(x: Panel, d) -> Panel:
     d = _d(d)
-    return _windowed(x, d, lambda w: d - np.argmin(w[..., ::-1], axis=-1))
+    return _windowed(snap(x), d, lambda w: d - np.argmin(w[..., ::-1], axis=-1))
 
 
 def ts_rank(x: Panel, d) -> Panel:
@@ -165,7 +196,7 @@ def ts_rank(x: Panel, d) -> Panel:
         below = (w < last).sum(axis=-1)
         equal = (w == last).sum(axis=-1)
         return (below + (equal + 1) / 2.0) / d   # average rank of the last value, as a fraction of d
-    return _windowed(x, d, fn)
+    return _windowed(snap(x), d, fn)
 
 
 def decay_linear(x: Panel, d) -> Panel:
