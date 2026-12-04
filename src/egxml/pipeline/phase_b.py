@@ -26,7 +26,8 @@ import pandas as pd
 
 from ..audit import AuditContext, AuditReport, run_audit
 from ..backtest.portfolio import (active_average, bet_sizes, equal_weight, execution_returns,
-                                  limit_day_entries, run_portfolio, strategy_table, target_weights)
+                                  limit_day_entries, run_portfolio, strategy_table, target_weights,
+                                  tradable_mask)
 from ..labeling.weights import panel_sample_weights
 from ..models.evaluate import reliability_table
 from ..models.importance import feature_clusters, importance_table, mda, mdi, sfi
@@ -166,6 +167,7 @@ def run_phase_b(dev: DevData, repo: Path | None = None, quick: bool = False, log
     log("portfolio backtests")
     tickers = list(dev.prices)
     R = execution_returns(dev.prices, cal)
+    tradable = tradable_mask(dev.prices, cal)
     start = pd.Timestamp(pb["dev_start"])
     lim = limit_day_entries(cand, trade, pb["limit_move"])
     ml = meta["ml_main"].candidates
@@ -185,7 +187,7 @@ def run_phase_b(dev: DevData, repo: Path | None = None, quick: bool = False, log
     strategies, daily = {}, {}
     for label, cost in (("base", cfg["costs"]["per_side_bps_base"] / 1e4),
                         ("stress", cfg["costs"]["per_side_bps_stress"] / 1e4)):
-        d = {k: run_portfolio(w, R, cost, start) for k, w in weights.items()}
+        d = {k: run_portfolio(w, R, cost, start, tradable) for k, w in weights.items()}
         strategies[label] = strategy_table(d, trials_of)
         if label == "base":
             daily = d
@@ -214,6 +216,7 @@ def run_phase_b(dev: DevData, repo: Path | None = None, quick: bool = False, log
                        feature_recompute=recompute, causality_date=cdate, candidates=cand,
                        train_sets=main.extra["oos"].train_sets, trials=main.trials,
                        ml_audit=meta["ml_main"].extra["audit"], bets=bets, weights=weights, daily=daily, R=R,
+                       tradable=tradable,
                        cost_per_side=cfg["costs"]["per_side_bps_base"] / 1e4, max_positions=pb["max_positions"],
                        n_trials_reported=n_trials_total, fingerprint=fp)
     audit = run_audit(ctx)

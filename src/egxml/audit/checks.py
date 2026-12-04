@@ -18,7 +18,7 @@ from typing import Callable
 import numpy as np
 import pandas as pd
 
-from ..backtest.portfolio import active_average, target_weights
+from ..backtest.portfolio import active_average, actual_positions, target_weights
 from ..validation.splitters import leakage_report
 
 
@@ -53,6 +53,7 @@ class AuditContext:
     weights: dict[str, pd.DataFrame] | None = None        # strategy -> daily target weights
     daily: dict[str, pd.DataFrame] | None = None          # strategy -> run_portfolio output
     R: pd.DataFrame | None = None                         # execution returns used by the backtest
+    tradable: pd.DataFrame | None = None                  # date x ticker: the stock traded that day
     cost_per_side: float = 0.0015
     max_positions: int = 20
     n_trials_reported: int | None = None                  # trial count used in the reported DSR
@@ -330,8 +331,7 @@ def _b1(c):
         return "SKIP", ""
     worst = 0.0
     for s in _strategies(c):
-        W = c.weights[s].reindex(index=c.R.index, columns=c.R.columns).fillna(0.0)
-        g = (W.shift(1).fillna(0.0) * c.R).sum(axis=1).reindex(c.daily[s].index)
+        g = (actual_positions(c.weights[s], c.R, c.tradable) * c.R).sum(axis=1).reindex(c.daily[s].index)
         worst = max(worst, float((g - c.daily[s]["gross"]).abs().max()))
     return _ok(worst < 1e-10, f"max difference {worst:.2e}")
 
@@ -342,7 +342,7 @@ def _b2(c):
         return "SKIP", ""
     worst = 0.0
     for s in _strategies(c):
-        W = c.weights[s].reindex(index=c.R.index, columns=c.R.columns).fillna(0.0).shift(1).fillna(0.0)
+        W = actual_positions(c.weights[s], c.R, c.tradable)
         t = W.diff().abs()
         t.iloc[0] = W.iloc[0].abs()
         cost = (t.sum(axis=1) * c.cost_per_side).reindex(c.daily[s].index)
@@ -381,6 +381,20 @@ def _b5(c):
             w2 = target_weights(avg, c.max_positions).loc[d]
             worst = max(worst, float((w2 - W.loc[d]).abs().max()))
     return _ok(worst < 1e-12, f"max difference {worst:.2e}")
+
+
+@check("B7", "backtest", "positions change only on days the stock traded")
+def _b7(c):
+    if not c.daily or c.tradable is None:
+        return "SKIP", ""
+    bad = 0
+    for s in _strategies(c):
+        pos = c.daily[s].attrs.get("positions")
+        if pos is None:
+            return "FAIL", f"{s}: positions not recorded"
+        t = c.tradable.reindex(index=pos.index, columns=pos.columns).fillna(False)
+        bad += int(((pos.diff().abs() > 1e-12) & ~t).to_numpy().sum())
+    return _ok(bad == 0, f"{bad} position changes on days without trading")
 
 
 @check("B6", "backtest", "buy-and-hold and SMA200 baselines reported")

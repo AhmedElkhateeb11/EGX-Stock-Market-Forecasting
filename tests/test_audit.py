@@ -68,6 +68,17 @@ def _limit_entries(c):
         b["size"] = 1.0
 
 
+
+def _break_b7(c):
+    s = next(k for k in c.daily if k in c.bets)
+    pos = c.daily[s].attrs["positions"]
+    t = c.tradable.copy()
+    moved = pos.diff().abs() > 1e-12
+    i, j = np.argwhere(moved.to_numpy())[0]
+    t.loc[pos.index[i], pos.columns[j]] = False         # claim the stock did not trade when the position moved
+    c.tradable = t
+
+
 BREAK = {
     "D1": lambda c: c.prices.update({_first_ticker(c): pd.concat([c.prices[_first_ticker(c)],
                                                                    c.prices[_first_ticker(c)].iloc[[5]]])}),
@@ -106,6 +117,7 @@ BREAK = {
     "B3": lambda c: c.weights.update({k: w * 3 + 0.01 for k, w in c.weights.items()}),
     "B4": _limit_entries,
     "B5": lambda c: c.weights.update({k: w.shift(-3).fillna(0.0) for k, w in c.weights.items() if k in c.bets}),
+    "B7": _break_b7,
     "B6": lambda c: setattr(c, "daily", {k: v for k, v in c.daily.items() if "SMA200" not in k}),
     "R1": lambda c: setattr(c, "n_trials_reported", 1),
     "R2": lambda c: c.fingerprint.update({"git_commit": ""}),

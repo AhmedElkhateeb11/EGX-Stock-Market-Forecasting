@@ -9,7 +9,10 @@
 3. portfolio weights: each stock gets its average size / max_positions, scaled down
    when more than max_positions units are wanted, so gross exposure never exceeds 1;
 4. execution: weights decided at the close of day d are traded at the open of d+1 and
-   held to the next open; cost_per_side is charged on every change of weight.
+   held to the next open; cost_per_side is charged on every change of weight. A stock
+   that does not trade on a day (no volume, or no price) cannot be bought or sold
+   then: its position stays as it was until its next trading day (about 1% of entries
+   and exits on EGX would otherwise fill at a stale price).
 
 Simplifications, stated: cash earns nothing (EGP deposit rates were high, which
 understates strategies that are often in cash); daily re-targeting ignores the drift
@@ -66,18 +69,36 @@ def execution_returns(prices: dict[str, pd.DataFrame], calendar: pd.DatetimeInde
     return (px.shift(-1) / px - 1).fillna(0.0)
 
 
-def run_portfolio(weights: pd.DataFrame, R: pd.DataFrame, cost_per_side: float,
-                  start: pd.Timestamp | None = None) -> pd.DataFrame:
-    """Daily gross / cost / net return, exposure and turnover. Position over day d = weights at d-1."""
+def tradable_mask(prices: dict[str, pd.DataFrame], calendar: pd.DatetimeIndex) -> pd.DataFrame:
+    """True where the stock actually traded that day (a price and volume > 0)."""
+    return pd.DataFrame({t: (d["close"].notna() & (d["volume"] > 0)) for t, d in prices.items()}
+                        ).reindex(calendar).fillna(False).astype(bool)
+
+
+def actual_positions(weights: pd.DataFrame, R: pd.DataFrame, tradable: pd.DataFrame | None = None) -> pd.DataFrame:
+    """Position held over day d: the target decided at d-1, applied only if the stock trades on d."""
     W = weights.reindex(index=R.index, columns=R.columns).fillna(0.0)
     pos = W.shift(1).fillna(0.0)
+    if tradable is not None:
+        t = tradable.reindex(index=R.index, columns=R.columns).fillna(False).astype(bool)
+        pos = pos.where(t).ffill().fillna(0.0)
+    return pos
+
+
+def run_portfolio(weights: pd.DataFrame, R: pd.DataFrame, cost_per_side: float,
+                  start: pd.Timestamp | None = None, tradable: pd.DataFrame | None = None) -> pd.DataFrame:
+    """Daily gross / cost / net return, exposure and turnover (see actual_positions)."""
+    pos = actual_positions(weights, R, tradable)
     trade = pos.diff().abs()
     trade.iloc[0] = pos.iloc[0].abs()
     d = pd.DataFrame({"gross": (pos * R).sum(axis=1), "cost": trade.sum(axis=1) * cost_per_side,
                       "exposure": pos.sum(axis=1), "turnover": trade.sum(axis=1)}, index=R.index)
     d["net"] = d["gross"] - d["cost"]
     d = d.iloc[:-1]                                    # the last day has no next open
-    return d if start is None else d[d.index >= start]
+    keep = d.index if start is None else d.index[d.index >= start]
+    d = d.loc[keep]
+    d.attrs["positions"] = pos.loc[keep]
+    return d
 
 
 def equal_weight(mask: pd.DataFrame) -> pd.DataFrame:

@@ -59,3 +59,15 @@ def test_limit_day_entries():
     px = {"A": pd.DataFrame({"close": [10, 12.1, 12.2, 9.7, 9.8]}, index=cal)}
     b = pd.DataFrame({"ticker": ["A", "A", "A"], "t0": cal[[1, 2, 3]]})
     assert limit_day_entries(b, px).tolist() == [True, False, True]
+
+
+def test_positions_wait_for_a_trading_day():
+    from egxml.backtest.portfolio import actual_positions
+    cal = pd.bdate_range("2021-01-04", periods=6)
+    W = pd.DataFrame({"A": [0.0, 0.5, 0.5, 0.0, 0.0, 0.0]}, index=cal)
+    R = pd.DataFrame({"A": 0.0}, index=cal)
+    trad = pd.DataFrame({"A": [True, True, False, True, False, True]}, index=cal)
+    pos = actual_positions(W, R, trad)["A"].tolist()
+    # entry wanted for day 2, but day 2 has no trading -> enters day 3;
+    # exit wanted for day 4, no trading -> exits day 5
+    assert pos == [0.0, 0.0, 0.0, 0.5, 0.5, 0.0]
