@@ -58,3 +58,22 @@ def reliability_table(y, p, n_bins: int = 10) -> pd.DataFrame:
     d = pd.DataFrame({"y": y[ok], "p": p[ok]})
     d["bin"] = pd.qcut(d["p"].rank(method="first"), n_bins, labels=False)
     return d.groupby("bin").agg(n=("y", "size"), mean_pred=("p", "mean"), observed=("y", "mean")).reset_index()
+
+
+def within_fold_auc(y, p, fold) -> dict:
+    """AUC computed inside each CV fold, then averaged.
+
+    Pooling out-of-sample predictions across folds mixes models fitted on different
+    training sets. On pure noise this pooled AUC is biased BELOW 0.5: each fold's
+    predictions centre on its training base rate, which is high exactly when the test
+    fold's own base rate is low (the test fold is left out of the training mean).
+    The within-fold AUC has no such bias; report both.
+    """
+    y, p, f = np.asarray(y, int), np.asarray(p, float), np.asarray(fold)
+    out = {}
+    for k in np.unique(f[f >= 0]):
+        m = (f == k) & ~np.isnan(p)
+        if len(np.unique(y[m])) == 2:
+            out[int(k)] = float(roc_auc_score(y[m], p[m]))
+    vals = list(out.values())
+    return {"auc_within_fold": float(np.mean(vals)) if vals else np.nan, "auc_by_fold": out}

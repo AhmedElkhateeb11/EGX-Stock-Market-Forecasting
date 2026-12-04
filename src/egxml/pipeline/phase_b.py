@@ -212,9 +212,12 @@ def write_outputs(res: PhaseBResult, folder: str | Path) -> Path:
     rows, curves, rel = [], [], []
     for k, m in res.meta.items():
         rows.append({"run": k, **{f"primary_{a}": b for a, b in m.report_primary.items()},
-                     **{f"meta_{a}": b for a, b in m.report_meta.items()},
+                     **{f"meta_{a}": b for a, b in m.report_meta.items() if not isinstance(b, dict)},
                      **{a: b for a, b in m.extra.items() if isinstance(b, float)}})
         curves.append(m.curve.assign(run=k))
+        keep = [c for c in ("ticker", "t0", "t1", "ret", "bin", "meta_label", "meta_prob", "meta_raw", "fold",
+                            "weight", "primary_prob") if c in m.candidates.columns]
+        m.candidates[keep].to_parquet(folder / f"candidates_{k}.parquet")
         rel.append(reliability_table(m.candidates["meta_label"], m.candidates["meta_prob"]).assign(run=k))
     pd.DataFrame(rows).to_csv(folder / "meta_reports.csv", index=False)
     pd.concat(curves).to_csv(folder / "coverage_curves.csv", index=False)

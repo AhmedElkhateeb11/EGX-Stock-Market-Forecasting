@@ -35,7 +35,7 @@ import pandas as pd
 
 from ..validation.splitters import PanelPurgedKFold
 from .cv import OOSResult, inner_oos, oos_predict, tune_and_fit
-from .evaluate import classification_report, coverage_curve
+from .evaluate import classification_report, coverage_curve, within_fold_auc
 from .zoo import fit_model, make_model, predict_proba1
 
 WeightFn = Callable[[pd.DataFrame], np.ndarray]
@@ -83,8 +83,9 @@ def run_rule_meta(events: pd.DataFrame, X: pd.DataFrame, weight_fn: WeightFn, mo
                                  inner_splits, n_trials, "isotonic", embargo_days, calendar, seed, verbose)
     cand = cand.assign(meta_label=y, meta_prob=res.prob.to_numpy(), meta_raw=res.raw.to_numpy(),
                        fold=res.fold.to_numpy(), weight=w)
-    return MetaResult(name or f"rule:{rule}/{model}", cand, _primary_report(cand["ret"].to_numpy()),
-                      classification_report(y, cand["meta_prob"], None, threshold),
+    rep = {**classification_report(y, cand["meta_prob"], None, threshold),
+           **within_fold_auc(y, cand["meta_prob"], cand["fold"])}
+    return MetaResult(name or f"rule:{rule}/{model}", cand, _primary_report(cand["ret"].to_numpy()), rep,
                       coverage_curve(y, cand["meta_prob"], cand["ret"]), res.trials,
                       {"oos": res})
 
@@ -133,9 +134,12 @@ def run_ml_meta(events: pd.DataFrame, X: pd.DataFrame, weight_fn: WeightFn, prim
     cand["meta_label"] = meta_labels(cand["ret"])
     cand["weight"] = np.asarray(weight_fn(cand), dtype=float)
     from sklearn.metrics import roc_auc_score
-    extra = {"primary_auc": float(roc_auc_score(y_dir, p_prim)), "primary_coverage": float(prop.mean()),
+    extra = {"primary_auc": float(roc_auc_score(y_dir, p_prim)),
+             "primary_auc_within_fold": within_fold_auc(y_dir, p_prim, fold)["auc_within_fold"],
+             "primary_coverage": float(prop.mean()),
              "audit": audit, "primary_prob_all": pd.Series(p_prim, index=ev.index)}
-    return MetaResult(name or f"ml:{primary}+{meta}", cand, _primary_report(cand["ret"].to_numpy()),
-                      classification_report(cand["meta_label"], cand["meta_prob"], None, threshold),
+    rep = {**classification_report(cand["meta_label"], cand["meta_prob"], None, threshold),
+           **within_fold_auc(cand["meta_label"], cand["meta_prob"], cand["fold"])}
+    return MetaResult(name or f"ml:{primary}+{meta}", cand, _primary_report(cand["ret"].to_numpy()), rep,
                       coverage_curve(cand["meta_label"], cand["meta_prob"], cand["ret"]),
                       pd.DataFrame(trials), extra)

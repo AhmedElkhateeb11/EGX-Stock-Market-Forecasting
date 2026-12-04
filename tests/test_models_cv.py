@@ -80,3 +80,17 @@ def test_calibrator_and_helpers():
     assert cc["precision"].is_monotonic_increasing and cc["coverage"].iloc[0] == 1.0
     ps = sample_params("lgbm", 8, np.random.default_rng(1))
     assert len({tuple(sorted(p.items())) for p in ps}) == 8
+
+
+def test_within_fold_auc_removes_pooling_bias():
+    from egxml.models.evaluate import within_fold_auc
+    from sklearn.metrics import roc_auc_score
+    rng = np.random.default_rng(0)
+    folds = np.repeat(np.arange(5), 400)
+    rates = np.array([0.3, 0.7, 0.4, 0.6, 0.5])
+    y = (rng.uniform(size=2000) < rates[folds]).astype(int)
+    # a pure-noise model predicting each fold's TRAINING base rate (leave-fold-out mean) plus noise
+    train_rate = np.array([y[folds != k].mean() for k in range(5)])
+    p = train_rate[folds] + rng.normal(0, 0.001, 2000)
+    assert roc_auc_score(y, p) < 0.4                       # pooled: strongly below 0.5
+    assert abs(within_fold_auc(y, p, folds)["auc_within_fold"] - 0.5) < 0.05
