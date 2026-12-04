@@ -20,7 +20,8 @@ Interpretation choices where the paper is not explicit:
   normalised to sum to 1;
 - rank is the cross-sectional percentile rank with ties averaged, in (0, 1];
 - min/max with an integer second argument are ts_min/ts_max (the paper's
-  definition); with two panels they are element-wise.
+  definition); with two panels they are element-wise;
+- correlation over a window where either input is constant is set to 0, not NaN.
 """
 from __future__ import annotations
 
@@ -174,9 +175,29 @@ def decay_linear(x: Panel, d) -> Panel:
     return _windowed(x, d, lambda win: win @ w)
 
 
+def _constant_window(x: Panel, d: int) -> Panel:
+    """True where the full d-day window holds one repeated value (exact test via max == min)."""
+    r = x.rolling(d, min_periods=d)
+    return r.max() == r.min()
+
+
 def correlation(x: Panel, y: Panel, d) -> Panel:
+    """Rolling Pearson correlation over d days.
+
+    If either input is constant over a complete window the correlation is undefined;
+    we set it to 0 ("no co-movement"). This happens often with rank inputs, because a
+    stock's cross-sectional rank of e.g. its price level barely moves for weeks; leaving
+    it NaN would poison every alpha built on top through the strict-NaN windows.
+    Values are clipped to [-1, 1] to remove floating-point overshoot.
+    """
     d = _d(d)
-    return _clean(x.rolling(d, min_periods=d).corr(y))
+    if isinstance(y, (int, float)):
+        y = x * 0 + y
+    y = y.reindex_like(x)
+    c = _clean(x.rolling(d, min_periods=d).corr(y)).clip(-1, 1)
+    const = _constant_window(x, d) | _constant_window(y, d)
+    complete = x.notna().rolling(d).sum().eq(d) & y.notna().rolling(d).sum().eq(d)
+    return c.mask(const & complete, 0.0)
 
 
 def covariance(x: Panel, y: Panel, d) -> Panel:

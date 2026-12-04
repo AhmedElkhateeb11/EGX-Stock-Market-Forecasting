@@ -11,26 +11,30 @@ marked in their docstrings, together with the fixes made.
 
 | Part | State |
 |---|---|
-| Data: cache loader, cleaning, liquidity/quality screen | done |
+| Data: cache loader, price repair (unadjusted splits, bad ticks), market-calendar alignment, liquidity/quality screen | done |
 | Labels: per-ticker CUSUM events, triple barrier (trading-day horizon), sample weights | done |
-| Features: technical, volatility, liquidity, microstructure, entropy, fracdiff | done |
-| Validation: time-based purged k-fold for panels, walk-forward, locked holdout | done |
+| Features: technical, volatility, liquidity, microstructure, entropy, fracdiff, BSADF bubble statistic | done |
+| Features: 100 of Kakushadze's *101 Formulaic Alphas* (alpha 56 needs historical market cap) + selection funnel, see [docs/alphas.md](docs/alphas.md) | done |
+| Validation: time-based purged k-fold for panels, walk-forward, combinatorial purged CV, locked holdout | done |
 | Backtest: rule baselines (buy & hold, SMA200, breakout, RSI-2), metrics incl. DSR, bet sizing | done |
-| Market / FX regime features, models + nested tuning + calibration, portfolio backtest | next |
-| Abstention (meta-labeling), SHAP, deep sequence models, dashboard | later |
+| Meta-labeling, MDI / MDA / SFI feature importance, models + nested tuning + calibration, portfolio backtest | next |
+| Deep sequence models, dashboard | later |
 
 ## Layout
 
 ```
 configs/egx_daily.yaml     every research setting (universe, barriers, costs, splits, holdout)
 src/egxml/
-  data/        loaders.py (price cache) · universe.py (quality + liquidity screen)
+  data/        loaders.py (price cache) · repair.py (jumps) · calendar.py (no-trade days) · universe.py (screen)
   labeling/    events.py (CUSUM) · barriers.py (triple barrier) · weights.py (uniqueness, attribution, decay, seq. bootstrap)
-  features/    technical.py · fracdiff.py
-  validation/  splitters.py (PanelPurgedKFold, WalkForward, split_holdout, leakage_report)
+  features/    technical.py · fracdiff.py · structural_breaks.py (BSADF)
+  alphas/      operators.py · inputs.py · formulas.py (alphas 1-101) · engine.py · funnel.py
+  validation/  splitters.py (PanelPurgedKFold, WalkForward, PanelCombinatorialPurgedCV, split_holdout, leakage_report)
   backtest/    rules.py (baselines) · metrics.py (Sharpe, PSR, DSR, drawdown, PF) · sizing.py
   synthetic.py random-walk and trending panels for testing
+scripts/       run_alphas_egx.py (alphas + funnel on EGX) · alpha_table.py (writes docs/alphas.md)
 notebooks/     01_sma200_study.ipynb (also downloads and caches the EGX data)
+docs/          alphas.md
 tests/         unit tests + end-to-end leakage canaries
 ```
 

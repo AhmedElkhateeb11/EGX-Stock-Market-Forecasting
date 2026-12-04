@@ -6,7 +6,9 @@ open/high/low/close   repaired daily prices (egxml.data.repair)
 volume                daily shares traded
 returns               close-to-close return (NaN after a missing day: no return across gaps)
 vwap                  (high + low + close) / 3: daily stand-in, no intraday data on EGX
-adv{d}                average daily VALUE traded (close x volume) over the past d days
+adv{d}                average daily VALUE traded (close x volume) over the past d days;
+                      where a formula sets adv{d} against volume itself (volume / adv20,
+                      adv20 < volume) the share count average is used, so the units match
 cap                   NOT AVAILABLE: only today's market cap is known -> alphas using it are skipped
 IndClass.sector       TradingView sector
 IndClass.industry     TradingView industry, falling back to sector when < min_group_size stocks
@@ -32,14 +34,24 @@ class AlphaInputs:
     returns: pd.DataFrame
     vwap: pd.DataFrame
     groups: dict[str, pd.Series] = field(default_factory=dict)   # 'sector' / 'industry' / 'subindustry'
-    _adv: dict[int, pd.DataFrame] = field(default_factory=dict, repr=False)
+    _adv: dict[tuple, pd.DataFrame] = field(default_factory=dict, repr=False)
 
     def adv(self, d) -> pd.DataFrame:
+        """Average daily value traded (close x volume, EGP) over the past d days: the paper's adv{d}."""
         d = max(1, int(np.floor(d)))
-        if d not in self._adv:
+        if ("value", d) not in self._adv:
             value = self.close * self.volume
-            self._adv[d] = value.rolling(d, min_periods=d).mean()
-        return self._adv[d]
+            self._adv[("value", d)] = value.rolling(d, min_periods=d).mean()
+        return self._adv[("value", d)]
+
+    def adv_shares(self, d) -> pd.DataFrame:
+        """Average daily SHARES traded over d days. Used where a formula compares adv{d} with
+        volume directly (alphas 7, 17, 21, 39, 43, 47, 100): the ratio is meant as relative
+        volume, and mixing EGP with shares would turn it into 1/price."""
+        d = max(1, int(np.floor(d)))
+        if ("shares", d) not in self._adv:
+            self._adv[("shares", d)] = self.volume.rolling(d, min_periods=d).mean()
+        return self._adv[("shares", d)]
 
     @property
     def tickers(self) -> list[str]:

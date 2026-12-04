@@ -8,8 +8,14 @@ Stages
 1. NaN rate on development events above max_nan -> out
 2. (near-)constant columns -> out
 3. redundancy: for every pair with |Spearman rho| > max_corr keep the more stationary
-   one (lower median ADF p-value), greedy from the strongest pair
+   one, greedy from the strongest pair
 4. ADF budget: keep the `budget` most stationary survivors
+
+"More stationary" = more negative median ADF test statistic. The course version ranked
+by p-value, but on 14 years of daily data almost every alpha has p ~ 0 (99 of 100 on
+EGX), so a p-value ranking is all ties and the "top 33" became simply the first 33 by
+name. The statistic keeps the same idea without the ties. ADF still says little about
+whether an alpha is USEFUL; that is judged later, inside the purged CV (MDA / SFI).
 """
 from __future__ import annotations
 
@@ -20,29 +26,38 @@ import pandas as pd
 from statsmodels.tsa.stattools import adfuller
 
 
-def median_adf_pvalue(panel: pd.DataFrame, max_tickers: int = 25, min_obs: int = 250, seed: int = 0) -> float:
-    """Median ADF p-value of an alpha's time series across (a sample of) tickers."""
+def median_adf(panel: pd.DataFrame, max_tickers: int = 25, min_obs: int = 250, seed: int = 0) -> tuple[float, float]:
+    """Median ADF statistic and median p-value of an alpha's time series across (a sample of) tickers."""
     rng = np.random.default_rng(seed)
     cols = list(panel.columns)
     if len(cols) > max_tickers:
         cols = list(rng.choice(cols, max_tickers, replace=False))
-    ps = []
+    stats, ps = [], []
     for c in cols:
         s = panel[c].dropna()
         if len(s) >= min_obs and s.std() > 0:
             try:
                 with warnings.catch_warnings():
                     warnings.simplefilter("ignore")
-                    ps.append(adfuller(s.to_numpy(), maxlag=1, regression="c", autolag=None)[1])
+                    res = adfuller(s.to_numpy(), maxlag=1, regression="c", autolag=None)
+                stats.append(res[0])
+                ps.append(res[1])
             except Exception:  # noqa: BLE001
                 continue
-    return float(np.median(ps)) if ps else np.nan
+    if not ps:
+        return np.nan, np.nan
+    return float(np.median(stats)), float(np.median(ps))
+
+
+def median_adf_pvalue(panel: pd.DataFrame, **kw) -> float:
+    return median_adf(panel, **kw)[1]
 
 
 def select_alphas(X_dev: pd.DataFrame, panels_dev: dict[str, pd.DataFrame], max_nan: float = 0.40,
                   max_corr: float = 0.85, budget: int = 33) -> tuple[list[str], pd.DataFrame]:
     """Return (selected alpha names, one row per alpha saying where it left the funnel)."""
-    log = pd.DataFrame(index=X_dev.columns, columns=["nan_rate", "adf_p", "stage_removed", "reason"], dtype=object)
+    log = pd.DataFrame(index=X_dev.columns, columns=["nan_rate", "adf_stat", "adf_p", "stage_removed", "reason"],
+                       dtype=object)
     log["nan_rate"] = X_dev.isna().mean()
     alive = list(X_dev.columns)
 
@@ -55,8 +70,8 @@ def select_alphas(X_dev: pd.DataFrame, panels_dev: dict[str, pd.DataFrame], max_
     alive = [a for a in alive if a not in out]
 
     for a in alive:
-        log.at[a, "adf_p"] = median_adf_pvalue(panels_dev[a])
-    adf = log.loc[alive, "adf_p"].astype(float).fillna(1.0)
+        log.at[a, "adf_stat"], log.at[a, "adf_p"] = median_adf(panels_dev[a])
+    adf = log.loc[alive, "adf_stat"].astype(float).fillna(np.inf)   # lower = more stationary
 
     corr = X_dev[alive].corr(method="spearman").abs()
     pairs = [(corr.iat[i, j], alive[i], alive[j]) for i in range(len(alive)) for j in range(i + 1, len(alive))
@@ -73,6 +88,6 @@ def select_alphas(X_dev: pd.DataFrame, panels_dev: dict[str, pd.DataFrame], max_
     ranked = adf[alive].sort_values(kind="stable")
     keep = list(ranked.index[:budget])
     for a in ranked.index[budget:]:
-        log.loc[a, ["stage_removed", "reason"]] = ["4 ADF budget", f"ADF p={adf[a]:.3g} outside top {budget}"]
+        log.loc[a, ["stage_removed", "reason"]] = ["4 ADF budget", f"ADF stat={adf[a]:.1f} outside top {budget}"]
     log.loc[keep, "stage_removed"] = "selected"
     return keep, log

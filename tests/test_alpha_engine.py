@@ -48,3 +48,22 @@ def test_funnel_drops_nan_constant_and_redundant():
     assert log.loc["flat", "stage_removed"] == "2 constant"
     assert "redundant" in str(log.loc["dup", "stage_removed"]) or "redundant" in str(log.loc["mom", "stage_removed"])
     assert "rev" in keep and len(keep) == 2
+
+
+def test_adf_budget_uses_the_statistic_not_tied_p_values():
+    """Both series are clearly stationary (p ~ 0); the budget must still prefer the faster-reverting one."""
+    rng = np.random.default_rng(1)
+    idx = pd.bdate_range("2010-01-01", periods=3000)
+
+    def ar1(phi):
+        e = rng.normal(size=(3000, 4))
+        x = np.zeros_like(e)
+        for t in range(1, 3000):
+            x[t] = phi * x[t - 1] + e[t]
+        return pd.DataFrame(x, index=idx, columns=list("ABCD"))
+
+    panels = {"a_slow": ar1(0.95), "z_fast": ar1(0.0)}
+    X = pd.DataFrame({k: v.stack().to_numpy()[:5000] for k, v in panels.items()})
+    keep, log = select_alphas(X, panels, budget=1)
+    assert (log["adf_p"].astype(float) < 1e-6).all()
+    assert keep == ["z_fast"]
