@@ -12,6 +12,9 @@ universe:
   min_median_value_egp: 2000000      # median daily value traded
   max_zero_volume_share: 0.10
   max_abs_daily_ret: 0.35            # above the ±20% daily limit → probable unadjusted corporate action
+  # point-in-time rule used from Phase B on: eligibility is decided day by day with past data only
+  pit_min_value_usd: 40000           # trailing median daily value traded, in USD (≈ EGP 2m at the 2026 rate)
+  pit_lookback_days: 250
 
 labeling:
   vol_span: 50                       # EWMA span for daily volatility
@@ -34,3 +37,14 @@ costs:
   per_side_bps_stress: 30
 
 seed: 42
+
+phase_b:                             # meta-labeling, bet sizing, feature importance, audit
+  dev_start: "2010-01-01"            # first event date (2006-09 = warm-up for 250-day windows)
+  max_fill_days: 5                   # no-trade days filled per gap, forward only (data/calendar.py)
+  fracdiff_burn_in: 750              # d chosen on each stock's first 750 bars only
+  bsadf_step: 10                     # window step for the stock-level sup-ADF
+  inner_splits: 3                    # purged folds inside each training set (tuning, calibration)
+  tuning_trials: 12                  # random-search trials per outer fold; all counted for DSR
+  meta_threshold: 0.5                # meta-filter: take a candidate if P(profit) > threshold
+  bet_step: 0.1                      # bet sizes rounded to multiples of this
+  limit_move: 0.195                  # |return| on the signal day at or above this = limit day: no entry

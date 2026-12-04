@@ -73,3 +73,21 @@ def test_align_to_calendar_fills_no_trade_days_causally():
     # causal: what is filled before day k never depends on bars after k
     out2, _ = align_to_calendar({"X": df.loc[:cal[17]]}, cal, max_fill=5)
     pd.testing.assert_frame_equal(out2["X"], a.loc[:cal[17]])
+
+
+def test_point_in_time_eligibility_is_causal_and_in_usd():
+    from egxml.data.universe import point_in_time_eligibility
+    cal = pd.bdate_range("2015-01-01", periods=400)
+    rng = np.random.default_rng(0)
+    px = {t: pd.DataFrame({"close": 10.0, "volume": v}, index=cal)
+          for t, v in [("LIQ", 10_000.0), ("THIN", 1_000.0)]}
+    px["THIN"].loc[cal[::3], "volume"] = 0.0                       # a third of days without trades
+    fx = pd.Series(np.where(np.arange(400) < 300, 2.0, 4.0), index=cal)   # devaluation on day 300
+    el = point_in_time_eligibility(px, fx, min_value_usd=30_000, lookback=100, min_history=150, min_periods=80)
+    assert not el["THIN"].any()                                    # value too low and too many zero days
+    assert not el["LIQ"].iloc[:149].any() and el["LIQ"].iloc[149:300].all()   # history rule, then EGP 100k = USD 50k
+    assert not el["LIQ"].iloc[300:].any()                          # after devaluation USD 25k < 30k
+    el2 = point_in_time_eligibility({t: d.iloc[:250] for t, d in px.items()}, fx.iloc[:250],
+                                    min_value_usd=30_000, lookback=100, min_history=150, min_periods=80)
+    pd.testing.assert_frame_equal(el2, el.iloc[:250])
+    del rng

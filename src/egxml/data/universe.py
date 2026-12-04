@@ -43,3 +43,29 @@ def screen_universe(prices: dict[str, pd.DataFrame], min_history_days: int = 756
     rep["dropped_because"] = reasons.str.rstrip("; ")
     keep = rep.loc[rep["dropped_because"] == "", "ticker"].tolist()
     return rep, keep
+
+
+def point_in_time_eligibility(prices: dict[str, pd.DataFrame], fx_before: pd.Series,
+                              min_value_usd: float = 40_000, lookback: int = 250,
+                              max_zero_volume_share: float = 0.10, min_history: int = 750,
+                              min_periods: int = 200) -> pd.DataFrame:
+    """Which stocks are tradable on each date, judged only on data up to that date.
+
+    A stock is eligible on day d if, over the `lookback` days to d, its median daily
+    value traded is at least `min_value_usd` (EGP converted with the USD/EGP rate known
+    before d, so the hurdle does not shrink with inflation and devaluations), at most
+    `max_zero_volume_share` of its days had no volume, and it has `min_history` bars.
+
+    prices: frames aligned to one calendar (data/calendar.py); fx_before: USD/EGP on that
+    calendar, value known before each day (features/market.asof_before).
+    Returns a bool DataFrame (date x ticker).
+    """
+    cal = fx_before.index
+    close = pd.DataFrame({t: d["close"] for t, d in prices.items()}).reindex(cal)
+    vol = pd.DataFrame({t: d["volume"] for t, d in prices.items()}).reindex(cal)
+    has = close.notna()
+    value = (close * vol).where(has)
+    med_usd = value.rolling(lookback, min_periods=min_periods).median().div(fx_before.ffill(), axis=0)
+    zero = (vol == 0).astype(float).where(has).rolling(lookback, min_periods=min_periods).mean()
+    bars = has.astype(int).cumsum()
+    return (med_usd >= min_value_usd) & (zero <= max_zero_volume_share) & (bars >= min_history) & has

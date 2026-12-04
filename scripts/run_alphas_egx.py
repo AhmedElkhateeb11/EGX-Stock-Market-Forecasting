@@ -70,7 +70,7 @@ def main() -> None:
     series = load_cache(args.data)
     snap = pd.read_csv(args.snapshot)
     stocks = {k: v for k, v in series.items() if k in set(snap["name"])}
-    _, passed = screen_universe(stocks, **{k: v for k, v in cfg["universe"].items()})
+    _, passed = screen_universe(stocks, **{k: v for k, v in cfg["universe"].items() if not k.startswith("pit_")})
     calendar = series[cfg["data"]["index_symbol"]].index
     prices, fill_summary = align_to_calendar({t: stocks[t] for t in passed}, calendar, args.max_fill)
     print(f"universe: {len(passed)} stocks; filled no-trade days: {fill_summary.filled.sum():,}; "

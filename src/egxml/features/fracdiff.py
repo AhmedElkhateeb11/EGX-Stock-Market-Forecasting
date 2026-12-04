@@ -6,6 +6,8 @@ uses only X_t ... X_{t-K}, so applying it is causal, but choosing d on all data 
 """
 from __future__ import annotations
 
+import warnings
+
 import numpy as np
 import pandas as pd
 from statsmodels.tsa.stattools import adfuller
@@ -45,7 +47,9 @@ def find_min_d(series: pd.Series, d_grid=np.arange(0.0, 1.05, 0.05), threshold: 
         s = frac_diff_ffd(series, float(d), threshold)
         if len(s) < 30:
             continue
-        p = adfuller(s, maxlag=1, regression="c", autolag=None)[1]
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            p = adfuller(s, maxlag=1, regression="c", autolag=None)[1]
         rows.append({"d": round(float(d), 2), "p_value": float(p),
                      "corr": float(np.corrcoef(s, series.loc[s.index])[0, 1])})
     sweep = pd.DataFrame(rows).set_index("d") if rows else pd.DataFrame(columns=["p_value", "corr"])
