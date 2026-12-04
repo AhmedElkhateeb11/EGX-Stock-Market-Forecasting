@@ -25,8 +25,9 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--run", required=True)
     ap.add_argument("--out", default=str(ROOT / "docs/phase_b.md"))
-    a = ap.parse_args()
-    run = Path(a.run)
+    ap.add_argument("--notes", default=str(ROOT / "docs/phase_b_notes.md"), help="hand-written findings to include")
+    args = ap.parse_args()
+    run = Path(args.run)
     info = json.loads((run / "run.json").read_text())
     audit = json.loads((run / "audit.json").read_text())
     meta = pd.read_csv(run / "meta_reports.csv").set_index("run")
@@ -50,8 +51,11 @@ def main() -> None:
              f"Development period only: prices up to {info['fingerprint']['last_price_date']}; the holdout from "
              f"{info['fingerprint']['holdout_start']} was not loaded.", "",
              f"**Audit: {'FINAL' if audit['final'] else 'NOT FINAL'}** "
-             f"({', '.join(f'{k} {v}' for k, v in audit['counts'].items())}); details in the run's `audit.md`.", "",
-             "## 1. Meta-labeling", "",
+             f"({', '.join(f'{k} {v}' for k, v in audit['counts'].items())}); details in the run's `audit.md`.", ""]
+    notes = Path(args.notes)
+    if notes.exists():
+        lines += [notes.read_text().strip(), ""]
+    lines += ["## 1. Meta-labeling", "",
              f"{info['n_events']:,} development events from {info['fingerprint']['universe']} stocks that were eligible at "
              f"the time; {info['n_candidates']:,} are upward CUSUM events (buy candidates of the rule primary). "
              "Out-of-sample probabilities from 5-fold purged CV with nested tuning and isotonic calibration.", "",
@@ -104,8 +108,8 @@ def main() -> None:
     sig = a[(a["MDA_t"] > 2) | (a["SFI_t"] > 2)]
     lines += ["", f"Alphas with MDA t > 2 or SFI t > 2: {len(sig)} of {len(a)}; of these, {int(sig['alpha33'].sum())} are in "
               "the ADF-33 set (which holds 33 of the 93 usable alphas)."]
-    Path(a_out := ap.parse_args().out).write_text("\n".join(lines) + "\n")
-    print(f"wrote {a_out}")
+    Path(args.out).write_text("\n".join(lines) + "\n")
+    print(f"wrote {args.out}")
 
 
 if __name__ == "__main__":

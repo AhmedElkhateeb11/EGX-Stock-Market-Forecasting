@@ -17,7 +17,8 @@ marked in their docstrings, together with the fixes made.
 | Features: 100 of Kakushadze's *101 Formulaic Alphas* (alpha 56 needs historical market cap) + selection funnel, see [docs/alphas.md](docs/alphas.md) | done |
 | Validation: time-based purged k-fold for panels, walk-forward, combinatorial purged CV, locked holdout | done |
 | Backtest: rule baselines (buy & hold, SMA200, breakout, RSI-2), metrics incl. DSR, bet sizing | done |
-| Meta-labeling, MDI / MDA / SFI feature importance, models + nested tuning + calibration, portfolio backtest | next |
+| Phase B: point-in-time universe, regime features, nested-tuned calibrated models, meta-labeling (rule and nested ML primary), bet sizing + portfolio backtest, MDI / MDA / clustered MDA / SFI, 37-check automated audit, see [docs/phase_b.md](docs/phase_b.md) | done |
+| Phase C: walk-forward model comparison, cash yield, abstention v1, one reading of the 2024+ holdout | next |
 | Deep sequence models, dashboard | later |
 
 ## Layout
@@ -25,16 +26,19 @@ marked in their docstrings, together with the fixes made.
 ```
 configs/egx_daily.yaml     every research setting (universe, barriers, costs, splits, holdout)
 src/egxml/
-  data/        loaders.py (price cache) · repair.py (jumps) · calendar.py (no-trade days) · universe.py (screen)
+  data/        loaders.py (price cache) · repair.py (jumps) · calendar.py (no-trade days) · universe.py (screen, point-in-time eligibility)
   labeling/    events.py (CUSUM) · barriers.py (triple barrier) · weights.py (uniqueness, attribution, decay, seq. bootstrap)
-  features/    technical.py · fracdiff.py · structural_breaks.py (BSADF)
+  features/    technical.py · fracdiff.py · structural_breaks.py (BSADF) · market.py (regime) · build.py (event matrix)
   alphas/      operators.py · inputs.py · formulas.py (alphas 1-101) · engine.py · funnel.py
   validation/  splitters.py (PanelPurgedKFold, WalkForward, PanelCombinatorialPurgedCV, split_holdout, leakage_report)
-  backtest/    rules.py (baselines) · metrics.py (Sharpe, PSR, DSR, drawdown, PF) · sizing.py
+  models/      zoo.py · cv.py (nested tuning + calibration) · meta.py (meta-labeling) · importance.py · evaluate.py
+  audit/       checks.py (37 automated checks; a failed check makes a run "not final")
+  pipeline/    dev_data.py (development data, holdout never loaded) · phase_b.py
+  backtest/    rules.py (baselines) · metrics.py (Sharpe, PSR, DSR, drawdown, PF) · sizing.py · portfolio.py
   synthetic.py random-walk and trending panels for testing
-scripts/       run_alphas_egx.py (alphas + funnel on EGX) · alpha_table.py (writes docs/alphas.md)
+scripts/       run_alphas_egx.py · alpha_table.py · run_phase_b.py (--dry-run: synthetic) · phase_b_report.py
 notebooks/     01_sma200_study.ipynb (also downloads and caches the EGX data)
-docs/          alphas.md
+docs/          alphas.md · phase_b.md
 tests/         unit tests + end-to-end leakage canaries
 ```
 

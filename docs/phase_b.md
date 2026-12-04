@@ -1,8 +1,64 @@
 # Phase B on EGX: meta-labeling, bet sizing, feature importance, audit
 
-Run `run_20261204_2317`, commit `4fe3b9cb`, config `113d40b1d2af53c9`, data `30aa6eb73633a4af`. Development period only: prices up to 2023-12-31; the holdout from 2024-01-01 was not loaded.
+Run `run_20261204_2327`, commit `157e2609`, config `113d40b1d2af53c9`, data `30aa6eb73633a4af`. Development period only: prices up to 2023-12-31; the holdout from 2024-01-01 was not loaded.
 
 **Audit: FINAL** (PASS 37); details in the run's `audit.md`.
+
+## What the run says
+
+1. **The rule primary has an edge before any model.** Buying every upward CUSUM event
+   (the price has just run up by more than two daily volatilities) wins 54.9% of the
+   time, with a mean barrier return of 1.5% per trade before costs. As a portfolio it
+   makes 18.6% a year in EGP, Sharpe 0.87, but with a 55% drawdown and about 27 times
+   the portfolio traded per year.
+2. **The meta-model adds a small, steady edge.** Its AUC is 0.534 (inside each fold,
+   free of the pooling bias explained below), and its log loss beats the base rate
+   (0.6864 vs 0.6884). That is small, but it ranks trades usefully: the 30% of candidates
+   it likes best win 58.7% of the time and earn 2.4% per trade, against 54.9% and 1.5%
+   for all of them.
+3. **Sizing bets by the meta probability gives the best risk-adjusted portfolio.**
+   Sharpe 1.40 (1.21 at 30 bps per side), maximum drawdown 12.3%, against 0.49 and 63%
+   for equal-weight buy-and-hold and 0.86 and 28% for the SMA200 filter. It is invested
+   only 18% of the time, so its CAGR in EGP (7.9%) is below buy-and-hold (9.8%) while
+   its cash earns nothing here (see the caveats).
+4. **The regime features matter most; the alphas add little.** Shuffling all regime
+   features at once costs the most log loss (MDA t = 3.0), against alphas (t = 2.0) and
+   the AFML features (t = 1.6). MDI's top features are almost all regime features
+   (EGX30 volatility, trend, drawdown, breadth). The AUC is 0.534 with all 93 alphas,
+   0.537 with the 33 from the ADF budget and 0.533 with no alphas.
+5. **The ADF budget neither helps nor hurts.** 16 of the 93 alphas are individually
+   significant (MDA or SFI t > 2), and 5 of them are in the ADF-33 set: about what a
+   random choice of 33 would give (5.7).
+6. **The course paper's ML-primary design does poorly without the stacking leak.** With
+   the primary fully nested inside each outer fold, the meta-model's AUC is 0.522 and its
+   log loss is worse than the base rate (0.761 vs 0.692). The rule primary is the better
+   design for a long-only market.
+7. **The audit caught three look-aheads or near-misses** before any number was kept:
+   - industry groups that depended on which stocks were listed later;
+   - ties in ranks that broke differently depending on the panel width;
+   - trades on days a stock did not trade.
+
+   All 37 checks pass on the final run.
+
+## Caveats
+
+- **This is a purged cross-validation backtest, not walk-forward.** Each test block is
+  predicted by models trained on data from before *and after* it (with purging and an
+  embargo). That is the standard AFML evaluation, but the signal could not have been
+  traded that way in real time. Phase C repeats everything walk-forward.
+- **Cash earns 0%.** EGP deposit and T-bill rates were high (often 10-25%), so
+  low-exposure strategies are understated and EGP buy-and-hold looks better than it is in
+  real terms. Phase C adds the cash yield and the USD view.
+- **Pooled AUC is biased on purged k-fold.** Pooling out-of-sample predictions across
+  folds biases AUC below 0.5 on noise: on a synthetic random walk the pooled AUC was 0.43
+  and the within-fold AUC 0.49. Both are reported.
+- **Survivorship:** the candidates are today's listed stocks.
+- **The DSR is optimistic.** It counts 246 trials but estimates the spread of trial
+  Sharpe ratios from the strategy's own returns.
+- **Exposure can exceed 100%:** buy-and-hold averages 100.5%. A position in a stock
+  that does not trade stays frozen while the others are re-weighted.
+- **Execution assumptions:** trades at the open, no market impact, and exits after a
+  limit-down day assumed at the next trading day's open.
 
 ## 1. Meta-labeling
 
@@ -69,26 +125,26 @@ Top 20 features by average rank of MDI, MDA and SFI:
 
 | feature | family | in ADF-33 | MDI rank | MDA rank | SFI rank | MDA t | SFI t |
 |---|---|:-:|---:|---:|---:|---:|---:|
-| alpha001 | alpha | yes | nan | 3 | 1 | 1.1 | 1.4 |
-| bekker_parkinson_vol | afml |  | nan | 6 | 3 | 0.9 | 1.2 |
-| rsi_14 | afml |  | nan | 7 | 5 | 2.8 | 0.9 |
-| ret_60d | afml |  | nan | 9 | 8 | 1.1 | 0.7 |
-| alpha018 | alpha |  | nan | 14 | 14 | 3.8 | 4.8 |
-| alpha025 | alpha | yes | nan | 26 | 6 | 1.2 | 1.4 |
-| alpha035 | alpha | yes | nan | 16 | 19 | 2.2 | 1.3 |
-| alpha094 | alpha |  | nan | 19 | 18 | 1.6 | 1.7 |
-| alpha087 | alpha |  | nan | 32 | 7 | 1.3 | 1.4 |
-| alpha092 | alpha |  | nan | 10 | 31 | 2.7 | 0.7 |
-| alpha065 | alpha |  | nan | 28 | 17 | 1.5 | 2.4 |
-| alpha044 | alpha |  | nan | 22 | 24 | 1.1 | 1.4 |
-| alpha016 | alpha |  | nan | 23 | 26 | 1.3 | 1.6 |
-| alpha085 | alpha |  | nan | 11 | 40 | 9.4 | 1.5 |
-| alpha043 | alpha |  | nan | 36 | 16 | 0.8 | 3.1 |
-| ret_5d | afml |  | nan | 18 | 36 | 1.8 | 0.6 |
-| alpha005 | alpha |  | nan | 12 | 44 | 1.3 | 0.3 |
-| alpha026 | alpha |  | nan | 20 | 37 | 0.8 | 0.6 |
-| alpha090 | alpha | yes | nan | 48 | 9 | 0.1 | 0.6 |
-| alpha078 | alpha |  | nan | 30 | 27 | 0.6 | 0.9 |
+| alpha001 | alpha | yes | 2 | 3 | 1 | 1.1 | 1.4 |
+| bekker_parkinson_vol | afml |  | 11 | 6 | 3 | 0.9 | 1.2 |
+| rsi_14 | afml |  | 19 | 7 | 5 | 2.8 | 0.9 |
+| ret_60d | afml |  | 17 | 9 | 8 | 1.1 | 0.7 |
+| alpha025 | alpha | yes | 24 | 26 | 6 | 1.2 | 1.4 |
+| alpha094 | alpha |  | 22 | 19 | 18 | 1.6 | 1.7 |
+| alpha090 | alpha | yes | 12 | 48 | 9 | 0.1 | 0.6 |
+| ret_5d | afml |  | 15 | 18 | 36 | 1.8 | 0.6 |
+| alpha044 | alpha |  | 30 | 22 | 24 | 1.1 | 1.4 |
+| alpha030 | alpha |  | 27 | 52 | 11 | 0.6 | 1.7 |
+| alpha026 | alpha |  | 33 | 20 | 37 | 0.8 | 0.6 |
+| alpha005 | alpha |  | 37 | 12 | 44 | 1.3 | 0.3 |
+| alpha087 | alpha |  | 61 | 32 | 7 | 1.3 | 1.4 |
+| alpha036 | alpha |  | 35 | 17 | 50 | 1.1 | 0.2 |
+| alpha078 | alpha |  | 47 | 30 | 27 | 0.6 | 0.9 |
+| alpha016 | alpha |  | 55 | 23 | 26 | 1.3 | 1.6 |
+| alpha018 | alpha |  | 80 | 14 | 14 | 3.8 | 4.8 |
+| alpha069 | alpha |  | 31 | 21 | 57 | 1.4 | 0.1 |
+| alpha033 | alpha | yes | 44 | 13 | 54 | 2.7 | 0.2 |
+| alpha085 | alpha |  | 62 | 11 | 40 | 9.4 | 1.5 |
 
 Clustered MDA (36 clusters), top 8:
 
