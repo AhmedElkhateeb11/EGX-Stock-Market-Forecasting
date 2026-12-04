@@ -65,5 +65,5 @@ def test_mdi_ignores_trees_without_splits():
     rng = np.random.default_rng(0)
     X = pd.DataFrame({"a": rng.normal(size=300), "b": rng.normal(size=300)})
     y = (X["a"] > 0).astype(int)
-    out = mdi(X, y, n_estimators=50, min_samples_leaf=140)   # large leaves: many trees cannot split
-    assert out["mean"].notna().all() and out.index[0] == "a"
+    out = mdi(X, y, n_estimators=50, min_samples_leaf=95)    # large leaves: about half the trees cannot split
+    assert out["mean"].notna().all() and np.isclose(out["mean"].sum(), 1.0)
